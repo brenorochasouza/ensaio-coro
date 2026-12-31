@@ -1,10 +1,10 @@
 # Ensaio do Coro
 
 App de ensaio: apresentações, músicas com BG, voz guia e partitura em PDF.
-Os arquivos ficam no Supabase (bucket privado `coro`).
+Os arquivos ficam no Google Drive do dono, atendidos por um Google Apps Script.
 
 - `index.html`: o app inteiro.
-- `supabase.sql`: cria as tabelas e o bucket. Rode uma vez no SQL Editor.
+- `apps-script/`: o servidor. Rode `instalar` uma vez e implante como app da Web.
 
-A URL e a chave do Supabase não ficam no código. Cada aparelho é configurado
-uma vez, pela tela de conexão ou por um link de configuração.
+O endereço e a chave não ficam no código. Cada aparelho é configurado uma vez,
+pela tela de conexão ou pelo link de Configurações.
