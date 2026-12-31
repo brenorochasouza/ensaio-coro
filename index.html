@@ -398,7 +398,7 @@ const BUCKET = 'coro';
 const T_AP = 'coro_apresentacoes';
 const T_MU = 'coro_musicas';
 const LS_CFG = 'coro.cfg', LS_CACHE = 'coro.cache', LS_MIX = 'coro.mix.', LS_ANOT = 'coro.anot.';
-const MAX_MB = 50;
+const MAX_MB = 30;
 const MESES = ['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
 const LABEL = { bg: 'Base (BG)', voz: 'Minha voz', pdf: 'Partitura' };
 const ZOOMS = [1, 1.25, 1.5, 2, 2.5, 3];
@@ -406,68 +406,6 @@ const ZOOMS = [1, 1.25, 1.5, 2, 2.5, 3];
 if (window.pdfjsLib) {
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
 }
-
-const SQL = `-- Ensaio do Coro: estrutura no Supabase
--- Rode uma vez no SQL Editor do projeto.
--- O acesso fica liberado para quem tiver a chave pública do projeto.
-
-create table if not exists public.coro_apresentacoes (
-  id uuid primary key default gen_random_uuid(),
-  nome text not null,
-  data date,
-  local text,
-  criado_em timestamptz not null default now()
-);
-
-create table if not exists public.coro_musicas (
-  id uuid primary key default gen_random_uuid(),
-  apresentacao_id uuid not null references public.coro_apresentacoes(id) on delete cascade,
-  titulo text not null,
-  bg_path text,
-  voz_path text,
-  pdf_path text,
-  criado_em timestamptz not null default now()
-);
-
-create index if not exists coro_musicas_apresentacao_idx
-  on public.coro_musicas (apresentacao_id);
-
-alter table public.coro_apresentacoes enable row level security;
-alter table public.coro_musicas enable row level security;
-
-grant select, insert, update, delete on public.coro_apresentacoes to anon, authenticated;
-grant select, insert, update, delete on public.coro_musicas to anon, authenticated;
-
-drop policy if exists coro_apresentacoes_acesso on public.coro_apresentacoes;
-create policy coro_apresentacoes_acesso on public.coro_apresentacoes
-  for all to anon, authenticated using (true) with check (true);
-
-drop policy if exists coro_musicas_acesso on public.coro_musicas;
-create policy coro_musicas_acesso on public.coro_musicas
-  for all to anon, authenticated using (true) with check (true);
-
--- Bucket privado para MP3 e PDF (até 50 MB por arquivo)
-insert into storage.buckets (id, name, public, file_size_limit)
-values ('coro', 'coro', false, 52428800)
-on conflict (id) do nothing;
-
-drop policy if exists coro_arquivos_ler on storage.objects;
-create policy coro_arquivos_ler on storage.objects
-  for select to anon, authenticated using (bucket_id = 'coro');
-
-drop policy if exists coro_arquivos_enviar on storage.objects;
-create policy coro_arquivos_enviar on storage.objects
-  for insert to anon, authenticated with check (bucket_id = 'coro');
-
-drop policy if exists coro_arquivos_alterar on storage.objects;
-create policy coro_arquivos_alterar on storage.objects
-  for update to anon, authenticated
-  using (bucket_id = 'coro') with check (bucket_id = 'coro');
-
-drop policy if exists coro_arquivos_apagar on storage.objects;
-create policy coro_arquivos_apagar on storage.objects
-  for delete to anon, authenticated using (bucket_id = 'coro');
-`;
 
 /* ---------- Ícones ---------- */
 const ICONS = {
@@ -517,12 +455,8 @@ function uid() {
 function extOf(file, k) { const m = file.name.match(/\.([a-z0-9]{1,5})$/i); return m ? m[1].toLowerCase() : (k === 'pdf' ? 'pdf' : 'mp3'); }
 function errMsg(e, fb) {
   const m = (e && (e.message || e.error_description || e.error)) || String(e || '');
-  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return 'Sem conexão com o Supabase. Verifique a internet.';
+  if (/Failed to fetch|NetworkError|Load failed|network/i.test(m)) return 'Sem conexão com o servidor. Verifique a internet.';
   if (/maximum allowed size|Payload too large|413/i.test(m)) return `Arquivo acima do limite de ${MAX_MB} MB.`;
-  if (/Bucket not found/i.test(m)) return 'Bucket "coro" não encontrado. Rode o script SQL.';
-  if (/row-level security|violates|permission denied|Unauthorized|403/i.test(m)) return 'Sem permissão no Supabase. Rode o script SQL de novo.';
-  if (/Invalid API key|JWT|apikey/i.test(m)) return 'Chave do Supabase inválida.';
-  if (/Invalid supabaseUrl|Invalid URL/i.test(m)) return 'URL do Supabase inválida.';
   return fb || m || 'Algo deu errado.';
 }
 let toastT;
@@ -531,12 +465,12 @@ function toast(msg, type) {
   clearTimeout(toastT); toastT = setTimeout(() => { el.className = 'toast'; }, type === 'err' ? 4500 : 2400);
 }
 function busy(msg) { const el = $('#busy'); if (!msg) { el.hidden = true; return; } $('#busyMsg').textContent = msg; el.hidden = false; }
-async function copyText(t) {
-  try { await navigator.clipboard.writeText(t); toast('SQL copiado'); }
+async function copyText(t, msg = 'Copiado') {
+  try { await navigator.clipboard.writeText(t); toast(msg); }
   catch (e) {
     const ta = document.createElement('textarea'); ta.value = t; ta.style.position = 'fixed'; ta.style.opacity = '0';
     document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); toast('SQL copiado'); } catch (e2) { toast('Não foi possível copiar', 'err'); }
+    try { document.execCommand('copy'); toast(msg); } catch (e2) { toast('Não foi possível copiar', 'err'); }
     ta.remove();
   }
 }
@@ -578,7 +512,57 @@ const findApres = id => S.apres.find(a => a.id === id);
 const findMus = id => S.mus.find(m => m.id === id);
 const songsOf = aid => S.mus.filter(m => m.apresentacao_id === aid);
 
+/* Servidor no Google Apps Script. Imita as poucas chamadas que o app usa e
+   devolve sempre { data, error }. */
+const EH_SCRIPT = /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/;
+function makeScriptClient(url, key) {
+  const TAB = { [T_AP]: 'apresentacoes', [T_MU]: 'musicas' };
+  const pedir = async corpo => {
+    try {
+      // Corpo em texto simples: o Apps Script não responde à consulta prévia (CORS) de JSON.
+      const r = await fetch(url, { method: 'POST', credentials: 'omit', body: JSON.stringify(Object.assign({ chave: key }, corpo)) });
+      const t = await r.text(); let j;
+      try { j = JSON.parse(t); } catch (e) { throw new Error('O endereço não respondeu como o servidor do app. Confira a implantação.'); }
+      if (!j.ok) throw new Error(j.erro);
+      return { data: j.dados, error: null };
+    } catch (error) { return { data: null, error }; }
+  };
+  let lista = null; // as duas tabelas vêm na mesma resposta
+  const listar = () => { if (!lista) { lista = pedir({ acao: 'listar' }); lista.finally(() => { lista = null; }); } return lista; };
+  const b64 = blob => new Promise((res, rej) => {
+    const f = new FileReader(); f.onload = () => res(String(f.result).split(',')[1] || ''); f.onerror = () => rej(f.error); f.readAsDataURL(blob);
+  });
+  return {
+    from: t => {
+      const tabela = TAB[t];
+      return {
+        select: () => {
+          const pr = listar().then(r => r.error ? r : { data: r.data[tabela].slice().sort((a, b) => (Date.parse(a.criado_em) || 0) - (Date.parse(b.criado_em) || 0)), error: null });
+          return { order: () => pr, limit: () => pr };
+        },
+        insert: linha => pedir({ acao: 'inserir', tabela, linha }),
+        update: linha => ({ eq: (c, id) => pedir({ acao: 'atualizar', tabela, id, linha }) }),
+        delete: () => ({ eq: (c, id) => pedir({ acao: 'excluir', tabela, id }) })
+      };
+    },
+    storage: { from: () => ({
+      download: async path => {
+        const r = await pedir({ acao: 'baixar', path }); if (r.error) return r;
+        const s = atob(r.data.b64), u = new Uint8Array(s.length);
+        for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+        return { data: new Blob([u], { type: r.data.mime }), error: null };
+      },
+      upload: async (path, blob, o = {}) => {
+        try { return await pedir({ acao: 'enviar', path, mime: o.contentType, trocar: !!o.upsert, b64: await b64(blob) }); }
+        catch (error) { return { data: null, error }; }
+      },
+      remove: paths => pedir({ acao: 'remover', paths })
+    }) }
+  };
+}
 function makeClient(url, key) {
+  if (EH_SCRIPT.test(url)) return makeScriptClient(url, key);
+  // Aparelhos ainda ligados ao servidor antigo, até a troca.
   return supabase.createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
 }
 function setOffline(b) { S.offline = b; $('#offPill').hidden = !b; }
@@ -1266,52 +1250,39 @@ async function renderThumb(m) {
 }
 
 function renderConfig() {
-  setHeader({ eyebrow: 'Ensaio do Coro', title: 'Conectar ao Supabase', back: S.cfg ? '#/' : null });
+  setHeader({ eyebrow: 'Ensaio do Coro', title: 'Conectar ao Google Drive', back: S.cfg ? '#/' : null });
   setFab(null);
-  const c = S.cfg || { url: '', key: '' };
+  const c = S.cfg && EH_SCRIPT.test(S.cfg.url) ? S.cfg : { url: '', key: '' };
   view.innerHTML = `<section class="cfg">
-    <div class="step"><span class="step-n">1</span><div>
-      <p>No Supabase, abra o <b>SQL Editor</b>, cole o script abaixo e rode. Ele cria as tabelas e o bucket privado <b>coro</b>. Pode ser um projeto que você já usa: tudo começa com <b>coro_</b> e não mexe no resto.</p>
-      <pre class="sql">${esc(SQL)}</pre>
-      <button class="btn sm ghost" data-act="copy-sql">${I('copy')}Copiar SQL</button>
-    </div></div>
-    <div class="step"><span class="step-n">2</span><div>
-      <p>No painel do projeto, clique em <b>Connect</b> (ou vá em <b>Project Settings › API</b>) e copie a URL do projeto e a chave pública (<b>anon</b> ou <b>publishable</b>).</p>
-    </div></div>
+    <p>As músicas ficam no seu Google Drive. Cole o endereço do app da Web e a chave que apareceu ao rodar a função <b>instalar</b>.</p>
     <form id="cfgForm" autocomplete="off" novalidate>
-      <label class="fld"><span>URL do projeto</span><input name="url" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://xxxx.supabase.co" value="${esc(c.url)}"></label>
-      <label class="fld"><span>Chave pública</span><input name="key" autocapitalize="off" spellcheck="false" placeholder="eyJ... ou sb_publishable_..." value="${esc(c.key)}"></label>
+      <label class="fld"><span>Endereço do app da Web</span><input name="url" type="url" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" value="${esc(c.url)}"></label>
+      <label class="fld"><span>Chave do app</span><input name="key" autocapitalize="off" spellcheck="false" value="${esc(c.key)}"></label>
       <div class="err-box" id="cfgErr" hidden></div>
       <button type="submit" class="btn primary wide">Conectar</button>
     </form>
-    <p class="note">A chave fica salva só neste aparelho e não vai dentro do arquivo. Faça este passo uma vez em cada aparelho (celular, tablet e computador).</p>
+    <p class="note">Faça isto uma vez. Para os outros aparelhos, abra Configurações, toque em "Copiar link" e abra o link em cada um.</p>
   </section>`;
   $('#cfgForm').onsubmit = async e => {
     e.preventDefault();
     const f = e.target, eb = $('#cfgErr');
-    const url = f.elements.url.value.trim().replace(/\/+$/, ''), key = f.elements.key.value.trim();
+    const url = f.elements.url.value.trim(), key = f.elements.key.value.trim();
+    const falha = m => { eb.textContent = m; eb.hidden = false; };
     eb.hidden = true;
-    if (!url || !key) { eb.textContent = 'Preencha a URL e a chave.'; eb.hidden = false; return; }
-    if (!window.supabase) { eb.textContent = 'A biblioteca do Supabase não carregou. Verifique a internet e recarregue a página.'; eb.hidden = false; return; }
+    if (!url || !key) return falha('Preencha o endereço e a chave.');
+    if (!EH_SCRIPT.test(url)) return falha('O endereço precisa começar com https://script.google.com/macros/s/ e terminar com /exec.');
     busy('Testando conexão…');
     try {
       const sb = makeClient(url, key);
-      const r1 = await sb.from(T_AP).select('id').limit(1);
-      if (r1.error) {
-        const msg = r1.error.message || '';
-        if (r1.error.code === '42P01' || r1.error.code === 'PGRST205' || /does not exist|schema cache|Could not find/i.test(msg)) throw new Error('Conectou, mas as tabelas não existem. Rode o script SQL do passo 1.');
-        throw r1.error;
-      }
-      const r2 = await sb.storage.from(BUCKET).list('', { limit: 1 });
-      if (r2.error) throw new Error(/not found/i.test(r2.error.message || '') ? 'Conectou, mas o bucket "coro" não existe. Rode o script SQL do passo 1.' : r2.error.message);
+      const r = await sb.from(T_AP).select('id').limit(1);
+      if (r.error) throw r.error;
       S.cfg = { url, key }; S.sb = sb;
       try { localStorage.setItem(LS_CFG, JSON.stringify(S.cfg)); } catch (err) {}
-      await loadAll();
+      await loadAll(); anotFlush();
       toast('Conectado');
       goBack('#/');
-    } catch (err) {
-      eb.textContent = errMsg(err); eb.hidden = false;
-    } finally { busy(null); }
+    } catch (err) { falha(errMsg(err)); }
+    finally { busy(null); }
   };
 }
 
@@ -1341,12 +1312,11 @@ function ask(msg, ok = 'Excluir') {
   });
 }
 function openSettings() {
-  let host = S.cfg ? S.cfg.url : '';
-  try { host = new URL(S.cfg.url).host; } catch (e) {}
+  const novo = !!S.cfg && EH_SCRIPT.test(S.cfg.url);
   openSheet(`<h3>Configurações</h3>
-    <div class="set-row"><div><div class="set-t">Supabase</div><div class="set-s">${esc(host)}</div></div><button type="button" class="btn sm ghost" data-cfg>Alterar</button></div>
+    <div class="set-row"><div><div class="set-t">Onde ficam as músicas</div><div class="set-s">${novo ? 'Google Drive' : 'Servidor antigo'}</div></div><button type="button" class="btn sm ghost" data-cfg>Alterar</button></div>
     <div class="set-row"><div><div class="set-t">Arquivos neste aparelho</div><div class="set-s" data-cache>Músicas já abertas ficam guardadas para tocar sem internet.</div></div><button type="button" class="btn sm ghost" data-clear>Limpar</button></div>
-    <div class="set-row"><div><div class="set-t">Script SQL</div><div class="set-s">Cria as tabelas e o bucket "coro" no Supabase.</div></div><button type="button" class="btn sm ghost" data-sql>Copiar</button></div>
+    ${novo ? `<div class="set-row"><div><div class="set-t">Outro aparelho</div><div class="set-s">Quem abrir o link pode ouvir, alterar e excluir. Não publique.</div></div><button type="button" class="btn sm ghost" data-link>Copiar link</button></div>` : ''}
     <div class="actions"><span class="sp"></span><button type="button" class="btn ghost" data-close>Fechar</button></div>`,
     (sh, close) => {
       const upd = async () => {
@@ -1357,14 +1327,15 @@ function openSettings() {
       };
       upd();
       $('[data-cfg]', sh).onclick = () => { close(); go('#/config'); };
-      $('[data-sql]', sh).onclick = () => copyText(SQL);
+      const lk = $('[data-link]', sh);
+      if (lk) lk.onclick = () => copyText(location.origin + location.pathname + '#setup=' + btoa(JSON.stringify({ u: S.cfg.url, k: S.cfg.key })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), 'Link copiado');
       $('[data-clear]', sh).onclick = async () => {
-        if (!await ask('Apagar os arquivos guardados neste aparelho? Eles continuam no Supabase e são baixados de novo quando você abrir a música.', 'Limpar')) return;
+        if (!await ask('Apagar os arquivos guardados neste aparelho? Eles continuam no servidor e são baixados de novo quando você abrir a música.', 'Limpar')) return;
         await idb.clear(); toast('Arquivos locais apagados'); upd();
       };
     });
 }
-function needSb() { if (S.sb) return true; toast('Sem conexão com o Supabase. Verifique a internet.', 'err'); return false; }
+function needSb() { if (S.sb) return true; toast('Sem conexão com o servidor. Verifique a internet.', 'err'); return false; }
 function formApres(a) {
   const ed = !!a;
   openSheet(`<h3>${ed ? 'Editar apresentação' : 'Nova apresentação'}</h3>
@@ -1708,7 +1679,7 @@ window.addEventListener('resize', () => {
 /* ---------- Anotações na partitura ----------
    Cada traço guarda pontos em frações da largura da página, então aparece
    no mesmo lugar em qualquer aparelho e em qualquer zoom. O desenho fica salvo
-   no aparelho na hora e sobe para o Supabase (arquivo .anot.json ao lado do PDF). */
+   no aparelho na hora e sobe para o servidor (arquivo .anot.json ao lado do PDF). */
 const D = { on: false, tool: 'pen', color: '#E53935', penSeen: false, cur: null, pans: new Map(), erase: null, raf: 0 };
 const HL_COLOR = '#FFD400', W_PEN = 0.0032, W_HL = 0.018;
 const r4 = v => Math.round(v * 1e4) / 1e4;
@@ -1951,7 +1922,6 @@ document.addEventListener('click', e => {
     case 'reh-jump': rehJump(b.dataset.sid); break;
     case 'reh-restart': rehRestart(); break;
     case 'reh-stop': rehStop(true); break;
-    case 'copy-sql': copyText(SQL); break;
     case 'vclose': closeViewer(); break;
     case 'vzin': setZoom(1); break;
     case 'vzout': setZoom(-1); break;
@@ -2024,7 +1994,7 @@ function init() {
   if (S.cfg && !(S.cfg.url && S.cfg.key)) S.cfg = null;
   try { const c = JSON.parse(localStorage.getItem(LS_CACHE)); if (c) { S.apres = c.apres || []; S.mus = c.mus || []; } } catch (e) {}
   if (S.cfg) {
-    if (window.supabase) { try { S.sb = makeClient(S.cfg.url, S.cfg.key); } catch (e) { S.cfg = null; } }
+    if (window.supabase || EH_SCRIPT.test(S.cfg.url)) { try { S.sb = makeClient(S.cfg.url, S.cfg.key); } catch (e) { S.cfg = null; } }
     else setOffline(true);
   }
   try {
@@ -2039,7 +2009,7 @@ function init() {
   if (S.sb) loadAll().then(ch => {
     if (ch) route(true);
     anotFlush();
-    if (viaLink) toast(S.offline ? 'Configuração salva, mas o Supabase não respondeu.' : 'Aparelho conectado ao Supabase', S.offline ? 'err' : '');
+    if (viaLink) toast(S.offline ? 'Configuração salva, mas o servidor não respondeu.' : 'Aparelho conectado', S.offline ? 'err' : '');
   });
 }
 init();

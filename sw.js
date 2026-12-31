@@ -2,7 +2,7 @@
    Com internet, sempre busca a versão nova do app e atualiza a cópia.
    Os arquivos de música e partitura não passam por aqui: o app já guarda
    no próprio aparelho cada música aberta. */
-const CACHE = 'ensaio-coro-v1';
+const CACHE = 'ensaio-coro-v2';
 const LOCAIS = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 const BIBLIOTECAS = [
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
