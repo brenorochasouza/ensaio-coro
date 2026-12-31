@@ -2,14 +2,13 @@
    Com internet, sempre busca a versão nova do app e atualiza a cópia.
    Os arquivos de música e partitura não passam por aqui: o app já guarda
    no próprio aparelho cada música aberta. */
-const CACHE = 'ensaio-coro-v2';
+const CACHE = 'ensaio-coro-v3';
 const LOCAIS = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'];
 const BIBLIOTECAS = [
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'
 ];
-const HOSTS_CDN = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
+const HOSTS_CDN = ['cdnjs.cloudflare.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(async c => {
@@ -37,7 +36,7 @@ self.addEventListener('fetch', e => {
     })));
     return;
   }
-  if (url.origin !== location.origin) return; // Supabase e o resto seguem direto
+  if (url.origin !== location.origin) return; // o servidor e o resto seguem direto
 
   // App: tenta a rede (versão nova); sem resposta em 4 s, abre a cópia do aparelho.
   const daRede = fetch(req).then(res => {

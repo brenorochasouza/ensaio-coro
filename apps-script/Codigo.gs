@@ -1,5 +1,5 @@
 /* Ensaio do Coro: servidor no Google Apps Script, com os arquivos no Google Drive.
-   1. Rode a função "instalar" uma vez. Ela cria a pasta, copia tudo e mostra a chave.
+   1. Rode a função "instalar" uma vez. Ela cria a pasta no Drive e mostra a chave.
    2. Implante como app da Web (executar como você, acesso de qualquer pessoa).
    Só quem tem a chave lê ou altera. Arquivo excluído vai para a lixeira do Drive. */
 
@@ -10,60 +10,13 @@ var CAMPOS = {
   musicas: ['id', 'apresentacao_id', 'titulo', 'bg_path', 'voz_path', 'pdf_path']
 };
 
-/* ---------- Instalação e cópia ---------- */
+/* ---------- Instalação ---------- */
 function instalar() {
   var p = PropertiesService.getScriptProperties();
   if (!p.getProperty('CHAVE')) p.setProperty('CHAVE', (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, ''));
   pasta_();
-  var r = copiarDoSupabase_();
-  Logger.log(r.texto);
-  if (r.faltam) { Logger.log('AINDA FALTAM ARQUIVOS. Rode "instalar" de novo.'); return; }
-  Logger.log('TUDO COPIADO. Chave do app (copie a linha abaixo):');
+  Logger.log('Chave do app (copie a linha abaixo):');
   Logger.log(p.getProperty('CHAVE'));
-}
-
-function copiarDoSupabase_() {
-  var inicio = Date.now(), base = 'https://vbuzdissrgabtvscfhdj.supabase.co';
-  // Chave pública, usada só nesta cópia.
-  var cab = { apikey: 'sb_publishable_Jcf2-6te7QaT7n522XskHw_LcbDJf9J' };
-  var pedir = function (caminho, corpo) {
-    var o = { headers: cab };
-    if (corpo) { o.method = 'post'; o.contentType = 'application/json'; o.payload = JSON.stringify(corpo); }
-    return UrlFetchApp.fetch(base + caminho, o);
-  };
-  var ap = JSON.parse(pedir('/rest/v1/coro_apresentacoes?select=*').getContentText());
-  var mu = JSON.parse(pedir('/rest/v1/coro_musicas?select=*').getContentText());
-  var lista = [];
-  var andar = function (prefixo) {
-    JSON.parse(pedir('/storage/v1/object/list/coro', { prefix: prefixo, limit: 1000 }).getContentText()).forEach(function (o) {
-      var c = (prefixo ? prefixo + '/' : '') + o.name;
-      if (!o.id) andar(c); else lista.push({ path: c, size: o.metadata.size, mime: o.metadata.mimetype, md5: String(o.metadata.eTag).replace(/"/g, '') });
-    });
-  };
-  andar('');
-  var d = ler_();
-  ap.forEach(function (x) { if (!achar_(d.apresentacoes, x.id)) d.apresentacoes.push(x); });
-  mu.forEach(function (x) { if (!achar_(d.musicas, x.id)) d.musicas.push(x); });
-  gravar_(d);
-  var ok = 0, bytes = 0, faltam = 0;
-  lista.forEach(function (a) {
-    if (d.arquivos[a.path]) { ok++; bytes += a.size; return; }
-    if (Date.now() - inicio > 270000) { faltam++; return; }
-    var b = pedir('/storage/v1/object/authenticated/coro/' + a.path.split('/').map(encodeURIComponent).join('/')).getContent();
-    if (b.length !== a.size || md5_(b) !== a.md5) { faltam++; Logger.log('Não conferiu: ' + a.path); return; }
-    guardar_(d, a.path, Utilities.newBlob(b, a.mime, a.path.split('/').pop()));
-    gravar_(d); ok++; bytes += a.size;
-  });
-  d.musicas.forEach(function (m) { renomear_(d, m); });
-  var texto = 'Apresentações: ' + d.apresentacoes.length + '. Músicas: ' + d.musicas.length +
-    '. Arquivos: ' + ok + ' de ' + lista.length + ', ' + bytes + ' bytes.';
-  d.copia = { em: new Date().toISOString(), texto: texto, faltam: faltam };
-  gravar_(d);
-  return { texto: texto, faltam: faltam };
-}
-function md5_(bytes) {
-  return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, bytes)
-    .map(function (b) { return ('0' + (b & 255).toString(16)).slice(-2); }).join('');
 }
 
 /* ---------- Atendimento ao app ---------- */

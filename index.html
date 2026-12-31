@@ -15,7 +15,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <style>
 :root{
@@ -559,11 +558,6 @@ function makeScriptClient(url, key) {
       remove: paths => pedir({ acao: 'remover', paths })
     }) }
   };
-}
-function makeClient(url, key) {
-  if (EH_SCRIPT.test(url)) return makeScriptClient(url, key);
-  // Aparelhos ainda ligados ao servidor antigo, até a troca.
-  return supabase.createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
 }
 function setOffline(b) { S.offline = b; $('#offPill').hidden = !b; }
 
@@ -1273,7 +1267,7 @@ function renderConfig() {
     if (!EH_SCRIPT.test(url)) return falha('O endereço precisa começar com https://script.google.com/macros/s/ e terminar com /exec.');
     busy('Testando conexão…');
     try {
-      const sb = makeClient(url, key);
+      const sb = makeScriptClient(url, key);
       const r = await sb.from(T_AP).select('id').limit(1);
       if (r.error) throw r.error;
       S.cfg = { url, key }; S.sb = sb;
@@ -1314,7 +1308,7 @@ function ask(msg, ok = 'Excluir') {
 function openSettings() {
   const novo = !!S.cfg && EH_SCRIPT.test(S.cfg.url);
   openSheet(`<h3>Configurações</h3>
-    <div class="set-row"><div><div class="set-t">Onde ficam as músicas</div><div class="set-s">${novo ? 'Google Drive' : 'Servidor antigo'}</div></div><button type="button" class="btn sm ghost" data-cfg>Alterar</button></div>
+    <div class="set-row"><div><div class="set-t">Onde ficam as músicas</div><div class="set-s">Google Drive</div></div><button type="button" class="btn sm ghost" data-cfg>Alterar</button></div>
     <div class="set-row"><div><div class="set-t">Arquivos neste aparelho</div><div class="set-s" data-cache>Músicas já abertas ficam guardadas para tocar sem internet.</div></div><button type="button" class="btn sm ghost" data-clear>Limpar</button></div>
     ${novo ? `<div class="set-row"><div><div class="set-t">Outro aparelho</div><div class="set-s">Quem abrir o link pode ouvir, alterar e excluir. Não publique.</div></div><button type="button" class="btn sm ghost" data-link>Copiar link</button></div>` : ''}
     <div class="actions"><span class="sp"></span><button type="button" class="btn ghost" data-close>Fechar</button></div>`,
@@ -1991,11 +1985,10 @@ function init() {
     NAV[0] = '#/';
   }
   try { S.cfg = JSON.parse(localStorage.getItem(LS_CFG)); } catch (e) { S.cfg = null; }
-  if (S.cfg && !(S.cfg.url && S.cfg.key)) S.cfg = null;
+  if (S.cfg && !(S.cfg.key && EH_SCRIPT.test(S.cfg.url))) S.cfg = null; // o servidor antigo não existe mais
   try { const c = JSON.parse(localStorage.getItem(LS_CACHE)); if (c) { S.apres = c.apres || []; S.mus = c.mus || []; } } catch (e) {}
   if (S.cfg) {
-    if (window.supabase || EH_SCRIPT.test(S.cfg.url)) { try { S.sb = makeClient(S.cfg.url, S.cfg.key); } catch (e) { S.cfg = null; } }
-    else setOffline(true);
+    S.sb = makeScriptClient(S.cfg.url, S.cfg.key);
   }
   try {
     for (let i = 0; i < localStorage.length; i++) {
